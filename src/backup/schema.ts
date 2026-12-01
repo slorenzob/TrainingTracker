@@ -1,7 +1,10 @@
 import { z } from 'zod'
 
-/** Bumped when the backup layout changes; older versions must stay importable. */
-export const BACKUP_VERSION = 1
+/**
+ * Bumped when the backup layout changes; older versions must stay importable.
+ * v2: free sessions (no `planId`) and their results (no `planExerciseId`).
+ */
+export const BACKUP_VERSION = 2
 export const BACKUP_FORMAT = 'training-tracker-backup'
 export const DATA_FILE = 'data.json'
 
@@ -59,7 +62,7 @@ const planExercise = z.object({
 
 const session = z.object({
   id,
-  planId: id,
+  planId: id.optional(),
   dogId: id,
   date: isoDate,
   comment: z.string(),
@@ -70,7 +73,7 @@ const session = z.object({
 const sessionResult = z.object({
   id,
   sessionId: id,
-  planExerciseId: id,
+  planExerciseId: id.optional(),
   exerciseId: id,
   stars: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
   note: z.string().optional(),

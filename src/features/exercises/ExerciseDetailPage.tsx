@@ -20,6 +20,7 @@ import { ExerciseInUseError } from '../../db/errors'
 import {
   deleteExercise,
   getExercise,
+  countFreeSessionUses,
   getExerciseUsage,
   type ExerciseUsage,
 } from '../../db/exercises'
@@ -56,22 +57,35 @@ export default function ExerciseDetailPage() {
     )
   }
 
-  const showInUse = (usage: ExerciseUsage[]) =>
-    presentAlert({
+  const showInUse = (usage: ExerciseUsage[], freeSessions: number) => {
+    const plansPart =
+      usage.length === 0
+        ? ''
+        : t('exercises.inUseMessage', {
+            plans: usage
+              .map((u) =>
+                t(u.retired ? 'exercises.usageRetired' : 'exercises.usage', {
+                  plan: u.plan.name,
+                  dog: u.dogName,
+                }),
+              )
+              .join(', '),
+          }) + (usage.some((u) => u.retired) ? ` ${t('exercises.inUseRetiredHint')}` : '')
+    const freePart =
+      freeSessions === 0
+        ? ''
+        : usage.length === 0
+          ? t('exercises.inUseOnlyFree', { count: freeSessions })
+          : t('exercises.inUseFree', { count: freeSessions })
+    return presentAlert({
       header: t('exercises.inUseTitle'),
-      message:
-        t('exercises.inUseMessage', {
-          plans: usage
-            .map((u) =>
-              t(u.retired ? 'exercises.usageRetired' : 'exercises.usage', {
-                plan: u.plan.name,
-                dog: u.dogName,
-              }),
-            )
-            .join(', '),
-        }) + (usage.some((u) => u.retired) ? ` ${t('exercises.inUseRetiredHint')}` : ''),
+      message: [plansPart, freePart].filter(Boolean).join(' '),
       buttons: [{ text: t('common.close'), role: 'cancel' }],
     })
+  }
+
+  const loadUsage = () =>
+    Promise.all([getExerciseUsage(exercise.id), countFreeSessionUses(exercise.id)])
 
   const deleteFromLibrary = async () => {
     try {
@@ -79,14 +93,14 @@ export default function ExerciseDetailPage() {
       router.push('/exercises', 'back', 'pop')
     } catch (e) {
       if (!(e instanceof ExerciseInUseError)) throw e
-      void showInUse(await getExerciseUsage(exercise.id))
+      void showInUse(...(await loadUsage()))
     }
   }
 
   const confirmDelete = async () => {
-    const usage = await getExerciseUsage(exercise.id)
-    if (usage.length > 0) {
-      void showInUse(usage)
+    const [usage, freeSessions] = await loadUsage()
+    if (usage.length > 0 || freeSessions > 0) {
+      void showInUse(usage, freeSessions)
       return
     }
     void presentAlert({

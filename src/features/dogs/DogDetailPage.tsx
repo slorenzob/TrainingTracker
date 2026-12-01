@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router-dom'
 import EmptyState from '../../components/EmptyState'
 import DogPlansList from '../plans/DogPlansList'
+import FreeSessionsList from '../sessions/FreeSessionsList'
 import PageLayout from '../../components/PageLayout'
 import { deleteDog, getDog } from '../../db/dogs'
 import { formatDate } from '../../i18n/format'
@@ -79,6 +80,7 @@ export default function DogDetailPage() {
         )}
       </div>
       <DogPlansList dog={dog} />
+      <FreeSessionsList dogId={dog.id} />
       <DogFormModal isOpen={editing} dog={dog} onDismiss={() => setEditing(false)} />
     </PageLayout>
   )

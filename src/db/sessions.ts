@@ -3,8 +3,10 @@ import { db } from './schema'
 import type { Session, SessionResult, Stars } from './types'
 import { newId, nowIso } from './utils'
 
+/** One rating: of a plan exercise in a plan session, of a library exercise in a free one. */
 export interface SessionResultInput {
-  planExerciseId: string
+  planExerciseId?: string
+  exerciseId?: string
   stars: number
   note?: string
 }
@@ -35,8 +37,14 @@ function normalizeDuration(seconds: number | null | undefined): number | undefin
   return Math.round(seconds)
 }
 
+function checkedRating(input: SessionResultInput): Pick<SessionResult, 'stars' | 'note'> {
+  if (!isStars(input.stars)) throw new ValidationError(`Stars must be 1–5, got ${input.stars}`)
+  const note = input.note?.trim()
+  return { stars: input.stars, ...(note ? { note } : {}) }
+}
+
 /** Validates the results against the plan and resolves each one's exercise id. */
-async function buildResults(
+async function buildPlanResults(
   planId: string,
   sessionId: string,
   inputs: readonly SessionResultInput[],
@@ -45,26 +53,75 @@ async function buildResults(
   const byId = new Map(planExercises.map((pe) => [pe.id, pe]))
   const seen = new Set<string>()
   return inputs.map((input) => {
-    const pe = byId.get(input.planExerciseId)
+    const pe = input.planExerciseId ? byId.get(input.planExerciseId) : undefined
     if (!pe)
       throw new ValidationError(`Exercise does not belong to the plan: ${input.planExerciseId}`)
     if (seen.has(pe.id)) throw new ValidationError(`Exercise rated twice: ${pe.id}`)
     seen.add(pe.id)
-    if (!isStars(input.stars)) throw new ValidationError(`Stars must be 1–5, got ${input.stars}`)
-    const note = input.note?.trim()
     return {
       id: newId(),
       sessionId,
       planExerciseId: pe.id,
       exerciseId: pe.exerciseId,
-      stars: input.stars,
-      ...(note ? { note } : {}),
+      ...checkedRating(input),
     }
   })
 }
 
-const tables = () => [db.plans, db.planExercises, db.sessions, db.sessionResults]
+/** Validates the results of a free session: each one a different exercise of the library. */
+async function buildFreeResults(
+  sessionId: string,
+  inputs: readonly SessionResultInput[],
+): Promise<SessionResult[]> {
+  const ids = inputs.map((input) => input.exerciseId ?? '')
+  const found = await db.exercises.bulkGet(ids)
+  const seen = new Set<string>()
+  return inputs.map((input, i) => {
+    const exercise = found[i]
+    if (!exercise) throw new EntityNotFoundError('Exercise', ids[i])
+    if (seen.has(exercise.id)) throw new ValidationError(`Exercise rated twice: ${exercise.id}`)
+    seen.add(exercise.id)
+    return { id: newId(), sessionId, exerciseId: exercise.id, ...checkedRating(input) }
+  })
+}
 
+const buildResults = (
+  planId: string | undefined,
+  sessionId: string,
+  inputs: readonly SessionResultInput[],
+) => (planId ? buildPlanResults(planId, sessionId, inputs) : buildFreeResults(sessionId, inputs))
+
+const tables = () => [
+  db.dogs,
+  db.exercises,
+  db.plans,
+  db.planExercises,
+  db.sessions,
+  db.sessionResults,
+]
+
+async function addSession(
+  planId: string | undefined,
+  dogId: string,
+  input: SessionInput,
+): Promise<SessionWithResults> {
+  const durationSeconds = normalizeDuration(input.durationSeconds)
+  const session: Session = {
+    id: newId(),
+    ...(planId ? { planId } : {}),
+    dogId,
+    date: input.date,
+    comment: input.comment.trim(),
+    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    createdAt: nowIso(),
+  }
+  const results = await buildResults(planId, session.id, input.results)
+  await db.sessions.add(session)
+  await db.sessionResults.bulkAdd(results)
+  return { ...session, results }
+}
+
+/** Records a session of the plan; results name plan exercises (`planExerciseId`). */
 export async function createSession(
   planId: string,
   input: SessionInput,
@@ -72,20 +129,18 @@ export async function createSession(
   return db.transaction('rw', tables(), async () => {
     const plan = await db.plans.get(planId)
     if (!plan) throw new EntityNotFoundError('Plan', planId)
-    const durationSeconds = normalizeDuration(input.durationSeconds)
-    const session: Session = {
-      id: newId(),
-      planId,
-      dogId: plan.dogId,
-      date: input.date,
-      comment: input.comment.trim(),
-      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
-      createdAt: nowIso(),
-    }
-    const results = await buildResults(planId, session.id, input.results)
-    await db.sessions.add(session)
-    await db.sessionResults.bulkAdd(results)
-    return { ...session, results }
+    return addSession(planId, plan.dogId, input)
+  })
+}
+
+/** Records a free session for the dog; results name library exercises (`exerciseId`). */
+export async function createFreeSession(
+  dogId: string,
+  input: SessionInput,
+): Promise<SessionWithResults> {
+  return db.transaction('rw', tables(), async () => {
+    if (!(await db.dogs.get(dogId))) throw new EntityNotFoundError('Dog', dogId)
+    return addSession(undefined, dogId, input)
   })
 }
 
@@ -130,9 +185,7 @@ export interface SessionSummary extends Session {
 export const averageStars = (results: readonly Pick<SessionResult, 'stars'>[]) =>
   results.length ? results.reduce((sum, r) => sum + r.stars, 0) / results.length : undefined
 
-/** Sessions of a plan, newest first, with how many exercises were rated and their mean. */
-export async function listSessionSummaries(planId: string): Promise<SessionSummary[]> {
-  const sessions = await listSessionsForPlan(planId)
+async function summarize(sessions: Session[]): Promise<SessionSummary[]> {
   const results = await db.sessionResults
     .where('sessionId')
     .anyOf(sessions.map((s) => s.id))
@@ -143,6 +196,18 @@ export async function listSessionSummaries(planId: string): Promise<SessionSumma
     const own = bySession.get(session.id) ?? []
     return { ...session, ratedCount: own.length, average: averageStars(own) }
   })
+}
+
+/** Sessions of a plan, newest first, with how many exercises were rated and their mean. */
+export const listSessionSummaries = async (planId: string): Promise<SessionSummary[]> =>
+  summarize(await listSessionsForPlan(planId))
+
+/** Free sessions of a dog, newest first, with how many exercises were rated and their mean. */
+export async function listFreeSessionSummaries(dogId: string): Promise<SessionSummary[]> {
+  const sessions = (await db.sessions.where('dogId').equals(dogId).toArray())
+    .filter((s) => !s.planId)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+  return summarize(sessions)
 }
 
 export async function deleteSession(id: string): Promise<void> {

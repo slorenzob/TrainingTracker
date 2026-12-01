@@ -6,13 +6,21 @@ import {
   IonLabel,
   IonList,
   IonListHeader,
+  IonNote,
   IonText,
   IonTextarea,
   useIonAlert,
   useIonRouter,
 } from '@ionic/react'
-import { informationCircleOutline, pause, play } from 'ionicons/icons'
-import { useEffect, useRef, useState } from 'react'
+import {
+  add,
+  informationCircleOutline,
+  listOutline,
+  pause,
+  play,
+  trashOutline,
+} from 'ionicons/icons'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyState from '../../components/EmptyState'
 import PageLayout from '../../components/PageLayout'
@@ -20,34 +28,47 @@ import StarRating from '../../components/StarRating'
 import { useAppToast } from '../../components/useAppToast'
 import { useNow } from '../../components/useNow'
 import {
+  addActiveExercises,
   discardActiveSession,
   elapsedMs,
   finishActiveSession,
   getActiveSession,
   pauseActiveSession,
+  removeActiveExercise,
   resumeActiveSession,
   setActiveComment,
   setActiveRating,
 } from '../../db/activeSession'
-import { getPlanExercises, type PlanExerciseWithDetails } from '../../db/plans'
+import { getPlanExercises } from '../../db/plans'
 import { db } from '../../db/schema'
-import type { ActiveSession, Dog, Plan, RatingDraft } from '../../db/types'
+import type { ActiveSession, Dog, Exercise, Plan, RatingDraft } from '../../db/types'
 import { formatDuration, formatTimer } from '../../i18n/format'
 import MediaGallery from '../../media/MediaGallery'
+import SessionExercisePicker from '../sessions/SessionExercisePicker'
 import '../sessions/sessions.css'
 import './home.css'
+
+/** An exercise on the page; `key` is its PlanExercise id, or its Exercise id in a free session. */
+interface Row {
+  key: string
+  exercise: Exercise
+}
 
 interface Loaded {
   active: ActiveSession
   dog: Dog
-  plan: Plan
-  exercises: PlanExerciseWithDetails[]
+  /** Absent for a free session. */
+  plan?: Plan
+  planRows: Row[]
 }
 
+const isExercise = (e: Exercise | undefined): e is Exercise => e !== undefined
+
 /**
- * The session being trained: every exercise of the plan with stars and a note, a comment
- * and a pausable timer. Each change is saved at once so the session survives the app
- * closing; "Terminar sesión" turns it into a regular session.
+ * The session being trained: the plan's exercises (or, in a free session, those added from
+ * the library) with stars and a note, a comment and a pausable timer. Each change is saved
+ * at once so the session survives the app closing; "Terminar sesión" turns it into a
+ * regular session.
  */
 export default function ActiveSessionPage() {
   const { t } = useTranslation()
@@ -56,6 +77,9 @@ export default function ActiveSessionPage() {
   const [presentAlert] = useIonAlert()
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
   const [data, setData] = useState<Loaded>()
+  // Free session: the exercises added so far, in order.
+  const [freeRows, setFreeRows] = useState<Exercise[]>([])
+  const [picking, setPicking] = useState(false)
   // Edited locally and written through, so typing never waits on IndexedDB.
   const [ratings, setRatings] = useState<Record<string, RatingDraft>>({})
   const [comment, setComment] = useState('')
@@ -73,15 +97,22 @@ export default function ActiveSessionPage() {
       if (!active) return setState('none')
       const [dog, plan] = await Promise.all([
         db.dogs.get(active.dogId),
-        db.plans.get(active.planId),
+        active.planId ? db.plans.get(active.planId) : undefined,
       ])
-      if (!dog || !plan) {
+      if (!dog || (active.planId && !plan)) {
         await discardActiveSession()
         void presentToast({ message: t('active.gone'), color: 'warning' })
         return setState('none')
       }
-      const exercises = await getPlanExercises(plan.id)
-      setData({ active, dog, plan, exercises })
+      const planRows = plan
+        ? (await getPlanExercises(plan.id)).map((pe) => ({ key: pe.id, exercise: pe.exercise }))
+        : []
+      // Exercises deleted from the library meanwhile are dropped.
+      const free = plan
+        ? []
+        : (await db.exercises.bulkGet(active.exerciseIds ?? [])).filter(isExercise)
+      setData({ active, dog, plan, planRows })
+      setFreeRows(free)
       setRatings(active.ratings)
       setComment(active.comment)
       setRunningSince(active.runningSince)
@@ -89,6 +120,12 @@ export default function ActiveSessionPage() {
       setState('ready')
     })()
   }, [presentToast, t])
+
+  const isFree = data !== undefined && !data.plan
+  const rows: Row[] = isFree
+    ? freeRows.map((e) => ({ key: e.id, exercise: e }))
+    : (data?.planRows ?? [])
+  const inSessionIds = useMemo(() => new Set(freeRows.map((e) => e.id)), [freeRows])
 
   /**
    * Queues a write so finishing waits for every pending change. A failed write is logged
@@ -111,13 +148,32 @@ export default function ActiveSessionPage() {
     else router.push('/home', 'root', 'replace')
   }
 
-  const rate = (planExerciseId: string, changes: Partial<RatingDraft>) => {
+  const rate = (key: string, changes: Partial<RatingDraft>) => {
     setRatings((current) => ({
       ...current,
-      [planExerciseId]: { ...(current[planExerciseId] ?? { note: '' }), ...changes },
+      [key]: { ...(current[key] ?? { note: '' }), ...changes },
     }))
     setError(false)
-    persist(() => setActiveRating(planExerciseId, changes))
+    persist(() => setActiveRating(key, changes))
+  }
+
+  const addExercises = async (ids: string[]) => {
+    const fresh = ids.filter((id) => !inSessionIds.has(id))
+    if (fresh.length === 0) return
+    const found = (await db.exercises.bulkGet(fresh)).filter(isExercise)
+    setFreeRows((current) => [...current, ...found])
+    persist(() => addActiveExercises(found.map((e) => e.id)))
+  }
+
+  const removeExercise = (exerciseId: string) => {
+    setFreeRows((current) => current.filter((e) => e.id !== exerciseId))
+    setRatings((current) => {
+      const next = { ...current }
+      delete next[exerciseId]
+      return next
+    })
+    if (openInfo === exerciseId) setOpenInfo(undefined)
+    persist(() => removeActiveExercise(exerciseId))
   }
 
   const toggleTimer = () => {
@@ -133,7 +189,7 @@ export default function ActiveSessionPage() {
   }
 
   const finish = async () => {
-    if (!Object.values(ratings).some((r) => r.stars !== undefined)) {
+    if (!rows.some((row) => ratings[row.key]?.stars !== undefined)) {
       setError(true)
       return
     }
@@ -175,13 +231,26 @@ export default function ActiveSessionPage() {
   }
 
   const time = elapsedMs({ elapsedMs: elapsed, runningSince }, now)
+  const addButton = (
+    <IonButton className="button-tonal" expand="block" onClick={() => setPicking(true)}>
+      <IonIcon slot="start" icon={add} aria-hidden />
+      {t('sessions.addExercises')}
+    </IonButton>
+  )
 
   return (
     <PageLayout title={t('active.title')} backHref="/home">
       <div className="active-header">
         <div>
           <h1>{data.dog.name}</h1>
-          <p>{data.plan.name}</p>
+          {data.plan ? (
+            <p>{data.plan.name}</p>
+          ) : (
+            <p className="active-header__free">
+              <IonIcon icon={listOutline} aria-hidden />
+              {t('start.freeSession')}
+            </p>
+          )}
         </div>
         <span
           className={`active-timer${runningSince ? '' : ' active-timer--paused'}`}
@@ -200,66 +269,96 @@ export default function ActiveSessionPage() {
 
       <IonListHeader>
         <IonLabel>{t('sessions.exercises')}</IonLabel>
+        {isFree && rows.length > 0 && (
+          <IonNote className="active-count">{t('active.added', { count: rows.length })}</IonNote>
+        )}
       </IonListHeader>
-      <IonText color="medium">
-        <p className="session-help">{t('sessions.exercisesHelp')}</p>
-      </IonText>
-      <IonList inset>
-        {data.exercises.map((pe) => {
-          const rating = ratings[pe.id]
-          const infoOpen = openInfo === pe.id
-          const hasInfo = Boolean(pe.exercise.description || pe.exercise.media.length)
-          return (
-            <IonItem key={pe.id} className="session-exercise">
-              <div className="session-exercise__body">
-                <div className="session-exercise__title">
-                  <strong>{pe.exercise.title}</strong>
-                  {hasInfo && (
-                    <IonButton
-                      fill="clear"
-                      size="small"
-                      aria-expanded={infoOpen}
-                      aria-label={t(infoOpen ? 'active.hideInfo' : 'active.showInfo', {
-                        title: pe.exercise.title,
-                      })}
-                      onClick={() => setOpenInfo(infoOpen ? undefined : pe.id)}
-                    >
-                      <IonIcon slot="icon-only" icon={informationCircleOutline} />
-                    </IonButton>
-                  )}
-                </div>
-                {infoOpen && (
-                  <>
-                    {pe.exercise.description && (
-                      <p className="active-exercise__info">{pe.exercise.description}</p>
+      {isFree && rows.length === 0 ? (
+        <div className="session-free-empty">
+          <IonIcon icon={listOutline} aria-hidden />
+          <p>{t('active.freeEmpty')}</p>
+          <IonButton className="button-tonal" onClick={() => setPicking(true)}>
+            <IonIcon slot="start" icon={add} aria-hidden />
+            {t('sessions.addExercises')}
+          </IonButton>
+        </div>
+      ) : (
+        <>
+          <IonText color="medium">
+            <p className="session-help">{t('sessions.exercisesHelp')}</p>
+          </IonText>
+          <IonList inset>
+            {rows.map(({ key, exercise }) => {
+              const rating = ratings[key]
+              const infoOpen = openInfo === key
+              const hasInfo = Boolean(exercise.description || exercise.media.length)
+              return (
+                <IonItem key={key} className="session-exercise">
+                  <div className="session-exercise__body">
+                    <div className="session-exercise__title">
+                      <strong>{exercise.title}</strong>
+                      <span>
+                        {hasInfo && (
+                          <IonButton
+                            fill="clear"
+                            size="small"
+                            aria-expanded={infoOpen}
+                            aria-label={t(infoOpen ? 'active.hideInfo' : 'active.showInfo', {
+                              title: exercise.title,
+                            })}
+                            onClick={() => setOpenInfo(infoOpen ? undefined : key)}
+                          >
+                            <IonIcon slot="icon-only" icon={informationCircleOutline} />
+                          </IonButton>
+                        )}
+                        {isFree && (
+                          <IonButton
+                            fill="clear"
+                            size="small"
+                            className="session-exercise__remove"
+                            aria-label={t('sessions.removeExercise', { title: exercise.title })}
+                            onClick={() => removeExercise(exercise.id)}
+                          >
+                            <IonIcon slot="icon-only" icon={trashOutline} />
+                          </IonButton>
+                        )}
+                      </span>
+                    </div>
+                    {infoOpen && (
+                      <>
+                        {exercise.description && (
+                          <p className="active-exercise__info">{exercise.description}</p>
+                        )}
+                        {exercise.media.length > 0 && (
+                          <div className="active-exercise__media">
+                            <MediaGallery items={exercise.media} />
+                          </div>
+                        )}
+                      </>
                     )}
-                    {pe.exercise.media.length > 0 && (
-                      <div className="active-exercise__media">
-                        <MediaGallery items={pe.exercise.media} />
-                      </div>
+                    <StarRating
+                      size="large"
+                      label={exercise.title}
+                      value={rating?.stars}
+                      onChange={(stars) => rate(key, { stars })}
+                    />
+                    {rating?.stars !== undefined && (
+                      <IonInput
+                        aria-label={t('sessions.note', { title: exercise.title })}
+                        placeholder={t('sessions.notePlaceholder')}
+                        value={rating.note}
+                        autocapitalize="sentences"
+                        onIonInput={(e) => rate(key, { note: e.detail.value ?? '' })}
+                      />
                     )}
-                  </>
-                )}
-                <StarRating
-                  size="large"
-                  label={pe.exercise.title}
-                  value={rating?.stars}
-                  onChange={(stars) => rate(pe.id, { stars })}
-                />
-                {rating?.stars !== undefined && (
-                  <IonInput
-                    aria-label={t('sessions.note', { title: pe.exercise.title })}
-                    placeholder={t('sessions.notePlaceholder')}
-                    value={rating.note}
-                    autocapitalize="sentences"
-                    onIonInput={(e) => rate(pe.id, { note: e.detail.value ?? '' })}
-                  />
-                )}
-              </div>
-            </IonItem>
-          )
-        })}
-      </IonList>
+                  </div>
+                </IonItem>
+              )
+            })}
+          </IonList>
+          {isFree && <div className="session-add">{addButton}</div>}
+        </>
+      )}
       {error && (
         <IonText color="danger">
           <p className="session-help" role="alert">
@@ -294,6 +393,18 @@ export default function ActiveSessionPage() {
           {t('active.discard')}
         </IonButton>
       </div>
+
+      {isFree && (
+        <SessionExercisePicker
+          isOpen={picking}
+          dogId={data.dog.id}
+          inSessionIds={inSessionIds}
+          onDismiss={(ids) => {
+            setPicking(false)
+            if (ids) void addExercises(ids)
+          }}
+        />
+      )}
     </PageLayout>
   )
 }

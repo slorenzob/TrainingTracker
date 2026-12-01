@@ -4,9 +4,11 @@ import { ValidationError } from './errors'
 import { createPlan, getPlanExercises, type PlanExerciseWithDetails } from './plans'
 import { db } from './schema'
 import {
+  createFreeSession,
   createSession,
   deleteSession,
   getSession,
+  listFreeSessionSummaries,
   listSessionSummaries,
   listSessionsForPlan,
   updateSession,
@@ -154,5 +156,62 @@ describe('sessions', () => {
     await expect(
       createSession(plan.id, { date: '2026-10-05', comment: '', results: [], durationSeconds }),
     ).rejects.toBeInstanceOf(ValidationError)
+  })
+})
+
+describe('free sessions', () => {
+  it('rate library exercises directly and are listed apart from plan sessions', async () => {
+    const free = await createFreeSession(plan.dogId, {
+      date: '2026-10-06',
+      comment: '',
+      results: [
+        { exerciseId: sit.exerciseId, stars: 4 },
+        { exerciseId: stay.exerciseId, stars: 2, note: ' Corto ' },
+      ],
+      durationSeconds: 600,
+    })
+    expect(free.planId).toBeUndefined()
+    expect(free.results).toEqual([
+      expect.objectContaining({ exerciseId: sit.exerciseId, stars: 4 }),
+      expect.objectContaining({ exerciseId: stay.exerciseId, stars: 2, note: 'Corto' }),
+    ])
+    expect(free.results.every((r) => r.planExerciseId === undefined)).toBe(true)
+
+    expect(await listSessionsForPlan(plan.id)).toEqual([])
+    expect(await listFreeSessionSummaries(plan.dogId)).toEqual([
+      expect.objectContaining({ id: free.id, ratedCount: 2, average: 3 }),
+    ])
+  })
+
+  it('reject unknown dogs, unknown exercises and repeated ones', async () => {
+    const input = (exerciseIds: string[]) => ({
+      date: '2026-10-06',
+      comment: '',
+      results: exerciseIds.map((exerciseId) => ({ exerciseId, stars: 3 })),
+    })
+    await expect(createFreeSession('missing', input([sit.exerciseId]))).rejects.toThrow()
+    await expect(createFreeSession(plan.dogId, input(['missing']))).rejects.toThrow()
+    await expect(
+      createFreeSession(plan.dogId, input([sit.exerciseId, sit.exerciseId])),
+    ).rejects.toBeInstanceOf(ValidationError)
+    expect(await db.sessions.count()).toBe(0)
+  })
+
+  it('are edited with library exercises, including new ones', async () => {
+    const free = await createFreeSession(plan.dogId, {
+      date: '2026-10-06',
+      comment: '',
+      results: [{ exerciseId: sit.exerciseId, stars: 4 }],
+    })
+    const updated = await updateSession(free.id, {
+      date: '2026-10-07',
+      comment: 'Editada',
+      results: [
+        { exerciseId: sit.exerciseId, stars: 5 },
+        { exerciseId: stay.exerciseId, stars: 1 },
+      ],
+    })
+    expect(updated).toMatchObject({ date: '2026-10-07', comment: 'Editada' })
+    expect((await getSession(free.id))?.results).toHaveLength(2)
   })
 })

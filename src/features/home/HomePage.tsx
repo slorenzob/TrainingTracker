@@ -1,11 +1,10 @@
 import { IonButton, useIonAlert, useIonRouter } from '@ionic/react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyState from '../../components/EmptyState'
 import PageLayout from '../../components/PageLayout'
 import { useNow } from '../../components/useNow'
-import { discardActiveSession, startActiveSession } from '../../db/activeSession'
+import { discardActiveSession } from '../../db/activeSession'
 import { todayIso } from '../../db/utils'
 import ActivityCalendar from './ActivityCalendar'
 import DogCard from './DogCard'
@@ -22,23 +21,9 @@ export default function HomePage() {
   const active = data?.active
   const now = useNow(Boolean(active?.session.runningSince))
   const notices = useDismissedReminders(data?.today ?? todayIso())
-  const [starting, setStarting] = useState(false)
 
-  const train = async ({ dog, quickStartPlanId }: DogCardData) => {
-    // Several plans (or an empty one) need the plan step of the wizard.
-    if (!quickStartPlanId) {
-      router.push(`/home/start?dog=${dog.id}`)
-      return
-    }
-    if (starting) return
-    setStarting(true)
-    try {
-      await startActiveSession(dog.id, quickStartPlanId)
-      router.push('/home/session')
-    } finally {
-      setStarting(false)
-    }
-  }
+  // Always through the plan step of the wizard: it is where a free session can be chosen.
+  const train = ({ dog }: DogCardData) => router.push(`/home/start?dog=${dog.id}`)
 
   const confirmDiscard = () =>
     presentAlert({
@@ -76,7 +61,7 @@ export default function HomePage() {
                 busy={Boolean(active)}
                 noticeHidden={notices.isDismissed(card.dog.id)}
                 onHideNotice={() => notices.dismiss(card.dog.id)}
-                onTrain={() => void train(card)}
+                onTrain={() => train(card)}
                 onDiscard={() => void confirmDiscard()}
               />
             ))}

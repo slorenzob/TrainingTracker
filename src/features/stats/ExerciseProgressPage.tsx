@@ -92,7 +92,7 @@ export default function ExerciseProgressPage() {
               <IonItem key={point.sessionId}>
                 <IonLabel className="ion-text-wrap">
                   <h2>{formatDate(point.date, 'medium')}</h2>
-                  <p>{point.planName}</p>
+                  <p>{point.planName || t('sessions.freeSession')}</p>
                   {point.note && <p>{point.note}</p>}
                 </IonLabel>
                 <div slot="end">

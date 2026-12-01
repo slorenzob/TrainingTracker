@@ -11,7 +11,8 @@ import {
   updateExercise,
 } from './exercises'
 import { createPlan, getPlanExercises, removeExerciseFromPlanByExercise } from './plans'
-import { createSession } from './sessions'
+import { startActiveSession, addActiveExercises, discardActiveSession } from './activeSession'
+import { createFreeSession, createSession, deleteSession } from './sessions'
 
 describe('exercises', () => {
   it('creates exercises with links and media', async () => {
@@ -69,6 +70,26 @@ describe('exercises', () => {
     const exercise = await makeExercise()
     await createPlan(dog.id, { name: 'P', startDate: '2026-10-01' }, [exercise.id])
     await expect(deleteExercise(exercise.id)).rejects.toBeInstanceOf(ExerciseInUseError)
+  })
+
+  it('refuses to delete an exercise used by a free session, saved or in progress', async () => {
+    const dog = await makeDog()
+    const exercise = await makeExercise()
+    const free = await createFreeSession(dog.id, {
+      date: '2026-10-01',
+      comment: '',
+      results: [{ exerciseId: exercise.id, stars: 4 }],
+    })
+    await expect(deleteExercise(exercise.id)).rejects.toBeInstanceOf(ExerciseInUseError)
+    await deleteSession(free.id)
+
+    await startActiveSession(dog.id)
+    await addActiveExercises([exercise.id])
+    await expect(deleteExercise(exercise.id)).rejects.toBeInstanceOf(ExerciseInUseError)
+    await discardActiveSession()
+
+    await deleteExercise(exercise.id)
+    expect(await listExercises()).toEqual([])
   })
 
   it('removing from a plan keeps the exercise in the library and in other plans', async () => {

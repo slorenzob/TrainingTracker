@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { makeDog, makeExercise } from '../test/factories'
 import { createPlan, duplicatePlan, getPlanExercises, removeExerciseFromPlan } from './plans'
-import { createSession } from './sessions'
-import { getExerciseHistory, getPlanSummary } from './stats'
+import { createFreeSession, createSession } from './sessions'
+import { getExerciseHistory, getLastPracticedDates, getPlanSummary } from './stats'
 import type { Dog, Exercise, Plan } from './types'
 
 let dog: Dog
@@ -104,5 +104,41 @@ describe('getExerciseHistory', () => {
       ['2026-11-03', 4, 'Avanzado'],
     ])
     expect(history[2].note).toBe('Muy bien')
+  })
+
+  it('includes free sessions, without a plan name', async () => {
+    await session(plan, '2026-10-02', { Llamada: 2 })
+    await createFreeSession(dog.id, {
+      date: '2026-10-05',
+      comment: '',
+      results: [{ exerciseId: come.id, stars: 5 }],
+    })
+    const history = await getExerciseHistory(dog.id, come.id)
+    expect(history.map((h) => [h.date, h.planId, h.planName])).toEqual([
+      ['2026-10-02', plan.id, 'Básico'],
+      ['2026-10-05', undefined, ''],
+    ])
+  })
+})
+
+describe('getLastPracticedDates', () => {
+  it('gives the latest day each exercise was rated for the dog, plan or free', async () => {
+    await session(plan, '2026-10-02', { Llamada: 2, Sentado: 3 })
+    await createFreeSession(dog.id, {
+      date: '2026-10-09',
+      comment: '',
+      results: [{ exerciseId: come.id, stars: 5 }],
+    })
+    await session(plan, '2026-10-04', { Llamada: 4 })
+    const other = await makeDog('Toby')
+    await createFreeSession(other.id, {
+      date: '2026-11-01',
+      comment: '',
+      results: [{ exerciseId: sit.id, stars: 1 }],
+    })
+
+    const last = await getLastPracticedDates(dog.id)
+
+    expect(Object.fromEntries(last)).toEqual({ [come.id]: '2026-10-09', [sit.id]: '2026-10-02' })
   })
 })

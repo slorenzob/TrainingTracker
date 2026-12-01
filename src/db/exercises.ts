@@ -50,8 +50,24 @@ export const listExercises = (): Promise<Exercise[]> => db.exercises.orderBy('ti
 
 export const getExercise = (id: string): Promise<Exercise | undefined> => db.exercises.get(id)
 
+/** Free sessions (saved, or the one in progress) that include the exercise. */
+export async function countFreeSessionUses(id: string): Promise<number> {
+  const results = await db.sessionResults
+    .where('exerciseId')
+    .equals(id)
+    .filter((r) => !r.planExerciseId)
+    .toArray()
+  const active = await db.activeSessions.get('current')
+  const inProgress = active?.exerciseIds?.includes(id) ? 1 : 0
+  return new Set(results.map((r) => r.sessionId)).size + inProgress
+}
+
+/** Referenced by a plan, or rated in (or added to) a free session. */
 export async function isExerciseInUse(id: string): Promise<boolean> {
-  return (await db.planExercises.where('exerciseId').equals(id).count()) > 0
+  return (
+    (await db.planExercises.where('exerciseId').equals(id).count()) > 0 ||
+    (await countFreeSessionUses(id)) > 0
+  )
 }
 
 export interface ExerciseUsage {
@@ -78,14 +94,18 @@ export async function getExerciseUsage(id: string): Promise<ExerciseUsage[]> {
     .sort((a, b) => a.dogName.localeCompare(b.dogName) || a.plan.name.localeCompare(b.plan.name))
 }
 
-/** Deletes an exercise from the library. Fails if any plan references it. */
+/** Deletes an exercise from the library. Fails if a plan or a free session uses it. */
 export async function deleteExercise(id: string): Promise<void> {
-  const exercise = await db.transaction('rw', [db.exercises, db.planExercises], async () => {
-    const found = await db.exercises.get(id)
-    if (!found) throw new EntityNotFoundError('Exercise', id)
-    if (await isExerciseInUse(id)) throw new ExerciseInUseError(id)
-    await db.exercises.delete(id)
-    return found
-  })
+  const exercise = await db.transaction(
+    'rw',
+    [db.exercises, db.planExercises, db.sessionResults, db.activeSessions],
+    async () => {
+      const found = await db.exercises.get(id)
+      if (!found) throw new EntityNotFoundError('Exercise', id)
+      if (await isExerciseInUse(id)) throw new ExerciseInUseError(id)
+      await db.exercises.delete(id)
+      return found
+    },
+  )
   await deleteMedia(exercise.media)
 }

@@ -4,11 +4,13 @@ import type { RatingDraft, SessionResult } from '../../db/types'
 
 export type { RatingDraft }
 
-/** Draft ratings keyed by PlanExercise id. */
+/** Draft ratings keyed by PlanExercise id, or by Exercise id in a free session. */
 export type RatingsDraft = Record<string, RatingDraft>
 
 export const ratingsFromResults = (results: readonly SessionResult[]): RatingsDraft =>
-  Object.fromEntries(results.map((r) => [r.planExerciseId, { stars: r.stars, note: r.note ?? '' }]))
+  Object.fromEntries(
+    results.map((r) => [r.planExerciseId ?? r.exerciseId, { stars: r.stars, note: r.note ?? '' }]),
+  )
 
 /**
  * Exercises offered in the form: the plan's active ones, plus archived ones this session
@@ -43,17 +45,19 @@ export const durationToMinutesText = (seconds: number | undefined): string =>
 /**
  * Builds the repository input; unrated exercises (and their notes) are left out. The
  * duration is passed through only when given (undefined keeps the stored one on edit).
+ * Rating keys are plan exercise ids, or exercise ids when `free`.
  */
 export function toSessionInput(
   date: string,
   comment: string,
   ratings: RatingsDraft,
   durationSeconds?: number | null,
+  free = false,
 ): SessionInput | { error: 'needOneRating' } {
   const results = Object.entries(ratings)
     .filter(([, r]) => r.stars !== undefined)
-    .map(([planExerciseId, r]) => ({
-      planExerciseId,
+    .map(([key, r]) => ({
+      [free ? 'exerciseId' : 'planExerciseId']: key,
       stars: r.stars!,
       ...(r.note.trim() ? { note: r.note.trim() } : {}),
     }))

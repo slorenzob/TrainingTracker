@@ -4,7 +4,7 @@ import { createDog, listDogs } from '../db/dogs'
 import { createExercise } from '../db/exercises'
 import { createPlan, getPlanExercises } from '../db/plans'
 import { db } from '../db/schema'
-import { createSession } from '../db/sessions'
+import { createFreeSession, createSession } from '../db/sessions'
 import { saveMedia } from '../media/mediaStore'
 import { imageFile } from '../test/factories'
 import { memoryMedia } from '../test/setup'
@@ -30,6 +30,11 @@ async function seed() {
     comment: 'Bien',
     results: [{ planExerciseId: pe.id, stars: 4, note: 'Rápido' }],
   })
+  await createFreeSession(dog.id, {
+    date: '2026-10-03',
+    comment: 'Sin plan',
+    results: [{ exerciseId: exercise.id, stars: 5 }],
+  })
   return { photo, video }
 }
 
@@ -54,7 +59,7 @@ describe('backup', () => {
     await Promise.all(db.tables.map((t) => t.clear()))
     memoryMedia.files.clear()
     const parsed = await readBackup(blob)
-    expect(parsed.counts).toEqual({ dogs: 1, exercises: 1, plans: 1, sessions: 1, media: 2 })
+    expect(parsed.counts).toEqual({ dogs: 1, exercises: 1, plans: 1, sessions: 2, media: 2 })
     await restoreBackup(parsed)
 
     expect((await collectBackupData()).data).toEqual(before.data)
@@ -103,6 +108,26 @@ describe('backup', () => {
     await seed()
     const backup = await collectBackupData()
     backup.data.dogs = []
+    await expectBackupError(zipOf({ 'data.json': JSON.stringify(backup) }), 'invalidData')
+  })
+
+  it('imports version 1 backups, from before free sessions', async () => {
+    await seed()
+    const backup = await collectBackupData()
+    const freeIds = new Set(backup.data.sessions.filter((x) => !x.planId).map((x) => x.id))
+    backup.version = 1
+    backup.data.sessions = backup.data.sessions.filter((x) => !freeIds.has(x.id))
+    backup.data.sessionResults = backup.data.sessionResults.filter((r) => !freeIds.has(r.sessionId))
+    const parsed = await readBackup(zipOf({ 'data.json': JSON.stringify(backup) }))
+    expect(parsed.counts.sessions).toBe(1)
+  })
+
+  it('rejects results that mix up plan and free sessions', async () => {
+    await seed()
+    const backup = await collectBackupData()
+    const free = backup.data.sessions.find((x) => !x.planId)!
+    const planResult = backup.data.sessionResults.find((r) => r.planExerciseId)!
+    backup.data.sessionResults.push({ ...planResult, id: 'mixed', sessionId: free.id })
     await expectBackupError(zipOf({ 'data.json': JSON.stringify(backup) }), 'invalidData')
   })
 

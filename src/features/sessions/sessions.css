@@ -30,3 +30,57 @@
   margin: 4px 0 0;
   white-space: pre-wrap;
 }
+
+/* Bottom sheet to add exercises to a free session. */
+.exercise-sheet__count {
+  margin: 0;
+  padding: 0 var(--tt-space-4) var(--tt-space-2);
+  color: var(--tt-ink-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.exercise-sheet ion-checkbox::part(label) {
+  white-space: normal;
+}
+
+.exercise-sheet__footer {
+  --padding-start: var(--tt-space-4);
+  --padding-end: var(--tt-space-4);
+  --padding-top: var(--tt-space-2);
+  --padding-bottom: var(--tt-space-2);
+}
+
+/* Free session: empty list prompt and the button to open the sheet. */
+.session-free-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tt-space-3);
+  margin: var(--tt-space-2) var(--tt-space-4) 0;
+  padding: var(--tt-space-6) var(--tt-space-4) 20px;
+  border: 1.5px dashed var(--tt-outline);
+  border-radius: var(--tt-radius-lg);
+  color: var(--tt-ink-muted);
+  text-align: center;
+}
+
+.session-free-empty ion-icon {
+  font-size: 40px;
+  color: var(--tt-outline);
+}
+
+.session-free-empty p {
+  margin: 0;
+  max-width: 280px;
+  font-size: 0.875rem;
+}
+
+.session-add {
+  padding: 0 var(--tt-space-4);
+}
+
+.session-exercise__remove {
+  margin: 0;
+  --color: var(--tt-ink-muted);
+}

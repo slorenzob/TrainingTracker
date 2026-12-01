@@ -70,6 +70,17 @@ export default function App() {
               path={`${PLAN}/sessions/:sessionId(${ID})/edit`}
               component={SessionFormPage}
             />
+            {/* Free sessions (no plan) hang from the dog. */}
+            <Route
+              exact
+              path={`/dogs/:dogId(${ID})/sessions/:sessionId(${ID})`}
+              component={SessionDetailPage}
+            />
+            <Route
+              exact
+              path={`/dogs/:dogId(${ID})/sessions/:sessionId(${ID})/edit`}
+              component={SessionFormPage}
+            />
             <Route exact path="/exercises" component={ExercisesPage} />
             <Route exact path="/exercises/new" component={ExerciseFormPage} />
             <Route exact path={`/exercises/:exerciseId(${ID})`} component={ExerciseDetailPage} />

@@ -12,8 +12,6 @@ export interface DogCardData {
   /** Plan shown on the card: the one a new session would preselect. */
   plan?: Plan
   planSessions: number
-  /** The only active plan, when it has exercises: "Entrenar" starts it right away. */
-  quickStartPlanId?: string
   lastSessionDate?: IsoDate
   /** Time of today's reminder while the dog has not trained yet, `HH:mm`. */
   dueAt?: string
@@ -22,7 +20,8 @@ export interface DogCardData {
 export interface HomeData {
   today: IsoDate
   cards: DogCardData[]
-  active?: { session: ActiveSession; planName: string }
+  /** The session in progress; `planName` is undefined for a free session. */
+  active?: { session: ActiveSession; planName?: string }
 }
 
 async function loadCard(dog: Dog, dueAt: string | undefined): Promise<DogCardData> {
@@ -32,21 +31,11 @@ async function loadCard(dog: Dog, dueAt: string | undefined): Promise<DogCardDat
   ])
   const activePlans = plans.filter((p) => p.status === 'active')
   const plan = pickDefaultPlan(activePlans, sessions)
-  let quickStartPlanId: string | undefined
-  if (activePlans.length === 1) {
-    const exercises = await db.planExercises
-      .where('planId')
-      .equals(activePlans[0].id)
-      .filter((pe) => !pe.archived)
-      .count()
-    if (exercises > 0) quickStartPlanId = activePlans[0].id
-  }
   return {
     dog,
     activePlans,
     plan,
     planSessions: plan ? sessions.filter((s) => s.planId === plan.id).length : 0,
-    quickStartPlanId,
     lastSessionDate: sessions
       .map((s) => s.date)
       .sort()
@@ -66,10 +55,13 @@ export async function loadHome(now = new Date()): Promise<HomeData> {
   ])
   const due = dueToday(reminders, dogs, new Set(todaySessions.map((s) => s.dogId)), now)
   const cards = await Promise.all(dogs.map((dog) => loadCard(dog, due.get(dog.id))))
-  const activePlan = session && (await db.plans.get(session.planId))
+  const activePlan = session?.planId ? await db.plans.get(session.planId) : undefined
   return {
     today,
     cards,
-    active: session && { session, planName: activePlan?.name ?? '' },
+    active: session && {
+      session,
+      planName: session.planId ? (activePlan?.name ?? '') : undefined,
+    },
   }
 }

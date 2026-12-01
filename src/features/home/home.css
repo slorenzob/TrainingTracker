@@ -271,6 +271,61 @@ ion-button.button-tonal {
   padding: 0 var(--tt-space-4) var(--tt-space-4);
 }
 
+/* Plan and free-session descriptions wrap instead of being cut off. */
+.start-choices ion-radio::part(label) {
+  white-space: normal;
+}
+
+/* "O entrena sin plan": label between the plans and the free-session option. */
+.start-subheading {
+  margin: var(--tt-space-2) 0 0;
+  padding: 0 calc(var(--tt-space-4) + var(--tt-space-1));
+  color: var(--tt-ink-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.start-free-icon,
+.start-free-card__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--tt-primary-soft);
+  color: var(--tt-on-primary-soft);
+  font-size: 22px;
+}
+
+/* Dog without active plans: a free session is still possible. */
+.start-free-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tt-space-4);
+  margin: 0 var(--tt-space-4);
+  padding: 20px;
+  border-radius: var(--tt-radius-lg);
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.start-free-card__text {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tt-space-3);
+}
+
+.start-free-card h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.start-free-card p {
+  margin: var(--tt-space-1) 0 0;
+}
+
 /* Dog, plan and timer in a primary container card. */
 .active-header {
   display: flex;
@@ -313,4 +368,16 @@ ion-button.button-tonal {
 
 .active-exercise__media {
   margin-top: var(--tt-space-2);
+}
+
+/* Free session: "Sesión libre" with its icon where the plan name goes. */
+.active-header .active-header__free {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.active-count {
+  margin-inline-end: var(--tt-space-4);
+  font-size: 0.75rem;
 }

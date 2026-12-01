@@ -34,7 +34,7 @@ function ChartTooltip({ active, payload }: ChartTooltipProps) {
     <div className="stars-chart-tooltip">
       <strong>{t('stars.value', { count: point.stars })}</strong>
       <p>{formatDate(point.date, 'medium')}</p>
-      <p>{point.planName}</p>
+      <p>{point.planName || t('sessions.freeSession')}</p>
       {point.note && <p>{point.note}</p>}
     </div>
   )

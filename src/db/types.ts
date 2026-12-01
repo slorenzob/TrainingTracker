@@ -64,7 +64,8 @@ export interface PlanExercise {
 
 export interface Session {
   id: string
-  planId: string
+  /** Plan the session followed; absent for a free session (exercises picked from the library). */
+  planId?: string
   dogId: string
   date: IsoDate
   comment: string
@@ -86,7 +87,10 @@ export interface RatingDraft {
 export interface ActiveSession {
   id: 'current'
   dogId: string
-  planId: string
+  /** Absent for a free session. */
+  planId?: string
+  /** Free session only: library exercises added so far, in the order they were added. */
+  exerciseIds?: string[]
   /** Day the session started; becomes the session date. */
   date: IsoDate
   startedAt: IsoDateTime
@@ -94,7 +98,7 @@ export interface ActiveSession {
   elapsedMs: number
   /** When the timer was last started; absent while paused. */
   runningSince?: IsoDateTime
-  /** Keyed by PlanExercise id. */
+  /** Keyed by PlanExercise id, or by Exercise id in a free session. */
   ratings: Record<string, RatingDraft>
   comment: string
 }
@@ -105,7 +109,8 @@ export type Stars = 1 | 2 | 3 | 4 | 5
 export interface SessionResult {
   id: string
   sessionId: string
-  planExerciseId: string
+  /** Absent in a free session, whose results point straight at the library exercise. */
+  planExerciseId?: string
   exerciseId: string
   stars: Stars
   note?: string

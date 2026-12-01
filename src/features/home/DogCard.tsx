@@ -3,18 +3,15 @@ import { alarmOutline, close, play } from 'ionicons/icons'
 import { useTranslation } from 'react-i18next'
 import { elapsedMs } from '../../db/activeSession'
 import type { ActiveSession, IsoDate } from '../../db/types'
-import { formatDate, formatTimer } from '../../i18n/format'
+import { formatSince, formatTimer } from '../../i18n/format'
 import DogAvatar from '../dogs/DogAvatar'
 import type { DogCardData } from './homeData'
-import { daysBetween } from './homeLogic'
-
-const relative = new Intl.RelativeTimeFormat('es', { numeric: 'auto' })
 
 interface DogCardProps {
   card: DogCardData
   today: IsoDate
   /** The session in progress, when it is this dog's. */
-  session?: { session: ActiveSession; planName: string; now: Date }
+  session?: { session: ActiveSession; planName?: string; now: Date }
   /** Another dog is training: starting a new session is not possible. */
   busy: boolean
   noticeHidden: boolean
@@ -46,11 +43,8 @@ export default function DogCard({
         : t('home.planSessions', { plan: plan?.name, count: planSessions })
 
   let lastLine = t('home.noSessions')
-  if (lastSessionDate) {
-    const days = daysBetween(lastSessionDate, today)
-    const when = days <= 30 ? relative.format(-days, 'day') : formatDate(lastSessionDate, 'medium')
-    lastLine = t('home.lastSession', { when })
-  }
+  if (lastSessionDate)
+    lastLine = t('home.lastSession', { when: formatSince(lastSessionDate, today) })
 
   const showNotice = dueAt && !noticeHidden && !session
 
@@ -83,7 +77,7 @@ export default function DogCard({
       {session ? (
         <div className="dog-card__session">
           <p className="dog-card__session-label">
-            {t('home.activeSession')} · {session.planName}
+            {t('home.activeSession')} · {session.planName ?? t('start.freeSession')}
           </p>
           <p className="dog-card__timer" aria-label={t('active.timer')}>
             {formatTimer(elapsedMs(session.session, session.now))}
@@ -99,16 +93,11 @@ export default function DogCard({
       ) : (
         !busy && (
           <div className="dog-card__actions">
-            {activePlans.length === 0 ? (
-              <IonButton fill="outline" routerLink={`/dogs/${dog.id}`}>
-                {t('home.createPlan')}
-              </IonButton>
-            ) : (
-              <IonButton className={showNotice ? undefined : 'button-tonal'} onClick={onTrain}>
-                <IonIcon slot="start" icon={play} aria-hidden />
-                {t('home.train')}
-              </IonButton>
-            )}
+            {/* Without an active plan the wizard offers a free session. */}
+            <IonButton className={showNotice ? undefined : 'button-tonal'} onClick={onTrain}>
+              <IonIcon slot="start" icon={play} aria-hidden />
+              {t('home.train')}
+            </IonButton>
           </div>
         )
       )}

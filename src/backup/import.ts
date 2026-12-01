@@ -35,17 +35,19 @@ function referencesAreConsistent({ data }: Backup): boolean {
   const exercises = ids(data.exercises)
   const plans = ids(data.plans)
   const planExercises = ids(data.planExercises)
-  const sessions = ids(data.sessions)
+  const sessions = new Map(data.sessions.map((s) => [s.id, s]))
   return (
     data.plans.every((p) => dogs.has(p.dogId)) &&
     data.planExercises.every((pe) => plans.has(pe.planId) && exercises.has(pe.exerciseId)) &&
-    data.sessions.every((s) => plans.has(s.planId) && dogs.has(s.dogId)) &&
-    data.sessionResults.every(
-      (r) =>
-        sessions.has(r.sessionId) &&
-        planExercises.has(r.planExerciseId) &&
-        exercises.has(r.exerciseId),
-    ) &&
+    data.sessions.every((s) => (!s.planId || plans.has(s.planId)) && dogs.has(s.dogId)) &&
+    data.sessionResults.every((r) => {
+      const session = sessions.get(r.sessionId)
+      // Plan sessions rate plan exercises; free sessions rate library exercises directly.
+      const planExerciseOk = session?.planId
+        ? r.planExerciseId !== undefined && planExercises.has(r.planExerciseId)
+        : r.planExerciseId === undefined
+      return session !== undefined && planExerciseOk && exercises.has(r.exerciseId)
+    }) &&
     data.reminders.every((r) => !r.dogId || dogs.has(r.dogId))
   )
 }

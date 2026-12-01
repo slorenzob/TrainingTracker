@@ -3,12 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import pkg from '../package.json'
 import App from './App'
-import { getActiveSession, startActiveSession } from './db/activeSession'
+import { addActiveExercises, getActiveSession, startActiveSession } from './db/activeSession'
 import { createDog } from './db/dogs'
 import { createExercise } from './db/exercises'
 import { createPlan, finishPlan, getPlanExercises, removeExerciseFromPlan } from './db/plans'
 import { createReminder } from './db/reminders'
-import { createSession } from './db/sessions'
+import { createFreeSession, createSession } from './db/sessions'
 import type { Weekday } from './db/types'
 import { todayIso } from './db/utils'
 
@@ -135,6 +135,56 @@ describe('sessions', () => {
   })
 })
 
+describe('free sessions', () => {
+  it('shows the exercises added to the session in progress, or how to add them', async () => {
+    const dog = await createDog({ name: 'Toby' })
+    const exercise = await createExercise({
+      title: 'Llamada',
+      description: '',
+      links: [],
+      media: [],
+    })
+    await startActiveSession(dog.id)
+
+    const { unmount } = renderAt('/home/session')
+    expect(await screen.findByText(/Añade los ejercicios de tu biblioteca/)).toBeInTheDocument()
+    expect(screen.getAllByText('Sesión libre').length).toBeGreaterThan(0)
+    unmount()
+
+    await addActiveExercises([exercise.id])
+    renderAt('/home/session')
+    expect(await screen.findByText('Llamada')).toBeInTheDocument()
+    expect(screen.getByText('1 ejercicio')).toBeInTheDocument()
+    expect(screen.getByText('Añadir ejercicios')).toBeInTheDocument()
+  })
+
+  it('lists them on the dog’s page and shows one', async () => {
+    const dog = await createDog({ name: 'Toby' })
+    const exercise = await createExercise({
+      title: 'Llamada',
+      description: '',
+      links: [],
+      media: [],
+    })
+    const session = await createFreeSession(dog.id, {
+      date: '2026-11-02',
+      comment: 'En la playa',
+      results: [{ exerciseId: exercise.id, stars: 5, note: 'Perfecta' }],
+    })
+
+    const { unmount } = renderAt(`/dogs/${dog.id}`)
+    expect(await screen.findByText('Sesiones libres')).toBeInTheDocument()
+    expect(screen.getByText('1 ejercicio puntuado · Media 5')).toBeInTheDocument()
+    unmount()
+
+    renderAt(`/dogs/${dog.id}/sessions/${session.id}`)
+    expect(await screen.findByText('En la playa')).toBeInTheDocument()
+    expect(screen.getByText('Sesión libre')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Llamada: 5 estrellas' })).toBeInTheDocument()
+    expect(screen.getByText('Perfecta')).toBeInTheDocument()
+  })
+})
+
 describe('progress', () => {
   // The exercise page lazy-loads the chart. Importing Recharts for the first time takes
   // seconds when the whole suite runs in parallel, which could outlast findBy's wait and
@@ -220,22 +270,28 @@ describe('home', () => {
     expect(await screen.findByText('1 sesión en las últimas 12 semanas')).toBeInTheDocument()
   })
 
-  it('starts the only plan of a dog straight from its card', async () => {
+  it('opens the plan step from a dog’s card, where a free session is also offered', async () => {
     const user = userEvent.setup()
-    const { dog, plan } = await setUp()
+    const { dog } = await setUp()
     renderAt('/home')
     await user.click(await screen.findByText('Entrenar'))
-    await waitFor(async () =>
-      expect(await getActiveSession()).toMatchObject({ dogId: dog.id, planId: plan.id }),
-    )
+    await waitFor(() => expect(window.location.search).toBe(`?dog=${dog.id}`))
+    expect(await screen.findByText('Plan para Toby')).toBeInTheDocument()
+    expect(screen.getByText('O entrena sin plan')).toBeInTheDocument()
+    expect(screen.getByText('Sesión libre')).toBeInTheDocument()
   })
 
-  it('offers to create a plan to a dog without active plans', async () => {
-    await createDog({ name: 'Luna' })
+  it('lets a dog without active plans train with a free session', async () => {
+    const user = userEvent.setup()
+    const luna = await createDog({ name: 'Luna' })
     renderAt('/home')
     expect(await screen.findByText('Sin plan activo')).toBeInTheDocument()
-    expect(screen.getByText('Crear plan')).toBeInTheDocument()
-    expect(screen.queryByText('Entrenar')).not.toBeInTheDocument()
+    await user.click(screen.getByText('Entrenar'))
+    expect(await screen.findByText('Entrena igualmente')).toBeInTheDocument()
+    expect(screen.getByText('Crear un plan en la ficha de Luna')).toBeInTheDocument()
+    await user.click(screen.getByText('Empezar sesión libre'))
+    await waitFor(async () => expect(await getActiveSession()).toMatchObject({ dogId: luna.id }))
+    expect((await getActiveSession())?.planId).toBeUndefined()
   })
 
   it('filters the activity calendar by dog', async () => {

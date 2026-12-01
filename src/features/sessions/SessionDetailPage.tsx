@@ -18,21 +18,33 @@ import EmptyState from '../../components/EmptyState'
 import PageLayout from '../../components/PageLayout'
 import StarRating from '../../components/StarRating'
 import { getPlanExercises } from '../../db/plans'
+import { db } from '../../db/schema'
 import { deleteSession, getSession } from '../../db/sessions'
 import { formatDate, formatDuration } from '../../i18n/format'
 import './sessions.css'
 
-async function loadSession(planId: string, sessionId: string) {
+/** Rated exercises of the session and, for a plan session, the plan's ones not practised. */
+async function loadSession(planId: string | undefined, sessionId: string) {
   const session = await getSession(sessionId)
-  if (!session) return null
+  if (!session || session.planId !== planId) return null
+  if (!planId) {
+    // Free session: what was rated, alphabetically (there is no plan order).
+    const exercises = await db.exercises.bulkGet(session.results.map((r) => r.exerciseId))
+    const rated = session.results
+      .map((result, i) => ({ key: result.id, title: exercises[i]?.title ?? '', result }))
+      .sort((a, b) => a.title.localeCompare(b.title, 'es'))
+    return { session, rated, notDone: [] }
+  }
   const planExercises = await getPlanExercises(planId, { includeArchived: true })
   const byPlanExercise = new Map(session.results.map((r) => [r.planExerciseId, r]))
   // Plan order; exercises that weren't practised are listed after the rated ones.
   const rated = planExercises.flatMap((pe) => {
     const result = byPlanExercise.get(pe.id)
-    return result ? [{ pe, result }] : []
+    return result ? [{ key: pe.id, title: pe.exercise.title, result }] : []
   })
-  const notDone = planExercises.filter((pe) => !pe.archived && !byPlanExercise.has(pe.id))
+  const notDone = planExercises
+    .filter((pe) => !pe.archived && !byPlanExercise.has(pe.id))
+    .map((pe) => ({ key: pe.id, title: pe.exercise.title }))
   return { session, rated, notDone }
 }
 
@@ -40,14 +52,16 @@ export default function SessionDetailPage() {
   const { t } = useTranslation()
   const { dogId, planId, sessionId } = useParams<{
     dogId: string
-    planId: string
+    /** Absent for a free session (`/dogs/:dogId/sessions/:sessionId`). */
+    planId?: string
     sessionId: string
   }>()
   const router = useIonRouter()
   const [presentAlert] = useIonAlert()
   const data = useLiveQuery(() => loadSession(planId, sessionId), [planId, sessionId])
 
-  const planHref = `/dogs/${dogId}/plans/${planId}`
+  // Where the session hangs from: its plan, or the dog for a free session.
+  const planHref = planId ? `/dogs/${dogId}/plans/${planId}` : `/dogs/${dogId}`
   if (data === undefined) {
     return (
       <PageLayout title="" backHref={planHref}>
@@ -106,6 +120,11 @@ export default function SessionDetailPage() {
     >
       <div className="ion-padding">
         <h1 className="ion-no-margin">{title}</h1>
+        {!planId && (
+          <IonText color="medium">
+            <p className="ion-no-margin">{t('sessions.freeSession')}</p>
+          </IonText>
+        )}
         <IonText color="medium">
           <p className="ion-no-margin">
             {t('sessions.duration', {
@@ -126,18 +145,18 @@ export default function SessionDetailPage() {
         <IonListHeader>
           <IonLabel>{t('sessions.exercises')}</IonLabel>
         </IonListHeader>
-        {rated.map(({ pe, result }) => (
-          <IonItem key={pe.id}>
+        {rated.map(({ key, title, result }) => (
+          <IonItem key={key}>
             <IonLabel className="ion-text-wrap">
-              <h2>{pe.exercise.title}</h2>
-              <StarRating value={result.stars} label={pe.exercise.title} />
+              <h2>{title}</h2>
+              <StarRating value={result.stars} label={title} />
               {result.note && <p className="session-result__note">{result.note}</p>}
             </IonLabel>
           </IonItem>
         ))}
-        {notDone.map((pe) => (
-          <IonItem key={pe.id}>
-            <IonLabel color="medium">{pe.exercise.title}</IonLabel>
+        {notDone.map(({ key, title }) => (
+          <IonItem key={key}>
+            <IonLabel color="medium">{title}</IonLabel>
             <IonNote slot="end">{t('sessions.notDone')}</IonNote>
           </IonItem>
         ))}

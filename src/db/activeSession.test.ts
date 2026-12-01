@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { makeDog, makeExercise } from '../test/factories'
 import {
+  addActiveExercises,
   discardActiveSession,
+  FREE_SESSION,
   elapsedMs,
   finishActiveSession,
   getActiveSession,
   getPlanChoices,
   pauseActiveSession,
   pickDefaultPlan,
+  removeActiveExercise,
   resumeActiveSession,
   setActiveComment,
   setActiveRating,
@@ -17,7 +20,7 @@ import { deleteDog } from './dogs'
 import { ValidationError } from './errors'
 import { createPlan, deletePlan, finishPlan, getPlanExercises } from './plans'
 import { db } from './schema'
-import { createSession, getSession } from './sessions'
+import { createFreeSession, createSession, getSession } from './sessions'
 import type { Dog, Plan } from './types'
 
 let dog: Dog
@@ -129,7 +132,91 @@ describe('plan choices', () => {
     const choices = await getPlanChoices(dog.id)
 
     expect(choices.plans.map((x) => x.name)).toEqual(['Avanzado', 'Básico'])
-    expect(choices.defaultPlanId).toBe(plan.id)
+    expect(choices.defaultChoice).toBe(plan.id)
+    expect(choices.lastUsed).toBe(true)
     expect(newer.status).toBe('active')
+  })
+
+  it('preselects a free session when the dog trained without a plan last', async () => {
+    const [pe] = await getPlanExercises(plan.id)
+    await createSession(plan.id, {
+      date: '2026-10-01',
+      comment: '',
+      results: [{ planExerciseId: pe.id, stars: 4 }],
+    })
+    await createFreeSession(dog.id, {
+      date: '2026-10-02',
+      comment: '',
+      results: [{ exerciseId: pe.exerciseId, stars: 3 }],
+    })
+    expect(await getPlanChoices(dog.id)).toMatchObject({
+      defaultChoice: FREE_SESSION,
+      lastUsed: true,
+    })
+  })
+
+  it('falls back to a free session for a dog without active plans', async () => {
+    const other = await makeDog('Toby')
+    expect(await getPlanChoices(other.id)).toEqual({
+      plans: [],
+      defaultChoice: FREE_SESSION,
+      lastUsed: false,
+    })
+  })
+})
+
+describe('free active session', () => {
+  it('starts without a plan and with no exercises', async () => {
+    const active = await startActiveSession(dog.id)
+    expect(active.planId).toBeUndefined()
+    expect(active.exerciseIds).toEqual([])
+  })
+
+  it('refuses an unknown dog', async () => {
+    await expect(startActiveSession('missing')).rejects.toThrow()
+  })
+
+  it('adds exercises in order without duplicates and removes them with their rating', async () => {
+    const down = await makeExercise('Tumbado')
+    const recall = await makeExercise('Llamada')
+    await startActiveSession(dog.id)
+    await addActiveExercises([down.id, recall.id])
+    await addActiveExercises([down.id])
+    expect((await getActiveSession())?.exerciseIds).toEqual([down.id, recall.id])
+
+    await setActiveRating(down.id, { stars: 2 })
+    await removeActiveExercise(down.id)
+    const active = (await getActiveSession())!
+    expect(active.exerciseIds).toEqual([recall.id])
+    expect(active.ratings[down.id]).toBeUndefined()
+  })
+
+  it('refuses exercises that are not in the library', async () => {
+    await startActiveSession(dog.id)
+    await expect(addActiveExercises(['missing'])).rejects.toThrow()
+  })
+
+  it('cannot add library exercises to a plan session', async () => {
+    const down = await makeExercise('Tumbado')
+    await startActiveSession(dog.id, plan.id)
+    await expect(addActiveExercises([down.id])).rejects.toBeInstanceOf(ValidationError)
+  })
+
+  it('finishes into a free session with the rated exercises', async () => {
+    const down = await makeExercise('Tumbado')
+    const recall = await makeExercise('Llamada')
+    await startActiveSession(dog.id)
+    await addActiveExercises([down.id, recall.id])
+    await setActiveRating(down.id, { stars: 5, note: 'Perfecto' })
+
+    const session = await finishActiveSession()
+
+    expect(session.planId).toBeUndefined()
+    expect(session.dogId).toBe(dog.id)
+    expect(session.results).toEqual([
+      expect.objectContaining({ exerciseId: down.id, stars: 5, note: 'Perfecto' }),
+    ])
+    expect(session.results[0].planExerciseId).toBeUndefined()
+    expect(await getActiveSession()).toBeUndefined()
   })
 })

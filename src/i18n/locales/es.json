@@ -72,7 +72,11 @@
     "inUseMessage": "El ejercicio se usa en estos planes: {{plans}}. Quítalo de ellos antes de eliminarlo de la biblioteca.",
     "inUseRetiredHint": "En los planes donde está retirado se conserva por sus puntuaciones; solo se libera al eliminar ese plan.",
     "usage": "{{plan}} ({{dog}})",
-    "usageRetired": "{{plan}} ({{dog}}, retirado)"
+    "usageRetired": "{{plan}} ({{dog}}, retirado)",
+    "inUseFree_one": "Además, está en {{count}} sesión libre y se conserva por sus puntuaciones.",
+    "inUseFree_other": "Además, está en {{count}} sesiones libres y se conserva por sus puntuaciones.",
+    "inUseOnlyFree_one": "El ejercicio está en {{count}} sesión libre y se conserva por sus puntuaciones. Solo se libera al eliminar esa sesión.",
+    "inUseOnlyFree_other": "El ejercicio está en {{count}} sesiones libres y se conserva por sus puntuaciones. Solo se libera al eliminar esas sesiones."
   },
   "progress": {
     "empty": "Registra alguna sesión para ver tu progreso.",
@@ -220,7 +224,14 @@
     "duration": "Duración: {{duration}}",
     "durationMinutes": "Duración (minutos)",
     "durationPlaceholder": "Por ejemplo, 20",
-    "durationInvalid": "Introduce los minutos como un número entero entre 1 y 1440."
+    "durationInvalid": "Introduce los minutos como un número entero entre 1 y 1440.",
+    "freeSession": "Sesión libre",
+    "freeSessions": "Sesiones libres",
+    "freeSessionsHelp": "Sesiones sin plan, con ejercicios elegidos de la biblioteca.",
+    "rated_one": "{{count}} ejercicio puntuado",
+    "rated_other": "{{count}} ejercicios puntuados",
+    "addExercises": "Añadir ejercicios",
+    "removeExercise": "Quitar {{title}} de la sesión"
   },
   "stars": {
     "label": "Puntuación",
@@ -272,7 +283,6 @@
   "home": {
     "noDogs": "Añade tu primer perro para empezar a entrenar.",
     "train": "Entrenar",
-    "createPlan": "Crear plan",
     "noActivePlan": "Sin plan activo",
     "activePlans_one": "{{count}} plan activo",
     "activePlans_other": "{{count}} planes activos",
@@ -305,9 +315,15 @@
     "start": "Empezar sesión",
     "noDogs": "Añade un perro para empezar a entrenar.",
     "goToDogs": "Ir a Perros",
-    "noPlans": "{{dog}} no tiene planes activos. Crea uno en su ficha.",
-    "goToDog": "Ir a la ficha de {{dog}}",
-    "emptyPlan": "Este plan no tiene ejercicios."
+    "emptyPlan": "Este plan no tiene ejercicios. Elige otro o empieza una sesión libre.",
+    "orFree": "O entrena sin plan",
+    "freeSession": "Sesión libre",
+    "freeSessionHelp": "Eliges los ejercicios sobre la marcha, de toda tu biblioteca.",
+    "startFree": "Empezar sesión libre",
+    "noActivePlans": "{{dog}} no tiene planes activos.",
+    "freeCardTitle": "Entrena igualmente",
+    "freeCardText": "Empieza una sesión libre y añade los ejercicios de tu biblioteca a medida que los hagáis.",
+    "createPlan": "Crear un plan en la ficha de {{dog}}"
   },
   "active": {
     "title": "Sesión en curso",
@@ -323,6 +339,26 @@
     "discardMessage": "Se perderán las puntuaciones y notas de esta sesión.",
     "saved": "Sesión guardada ({{duration}}).",
     "none": "No hay ninguna sesión en curso.",
-    "gone": "El perro o el plan de la sesión ya no existen; se ha descartado."
+    "gone": "El perro o el plan de la sesión ya no existen; se ha descartado.",
+    "freeEmpty": "Añade los ejercicios de tu biblioteca a medida que los vayáis haciendo.",
+    "added_one": "{{count}} ejercicio",
+    "added_other": "{{count}} ejercicios"
+  },
+  "picker": {
+    "title": "Añadir ejercicios",
+    "total_one": "{{count}} ejercicio en tu biblioteca",
+    "total_other": "{{count}} ejercicios en tu biblioteca",
+    "matches_one": "{{count}} de {{total}} ejercicios",
+    "matches_other": "{{count}} de {{total}} ejercicios",
+    "selected_one": "{{count}} seleccionado",
+    "selected_other": "{{count}} seleccionados",
+    "add_one": "Añadir {{count}} a la sesión",
+    "add_other": "Añadir {{count}} a la sesión",
+    "inSession": "Ya está en la sesión",
+    "lastPracticed": "Última vez {{when}}",
+    "neverPracticed": "Sin practicar todavía",
+    "noMatches": "Ningún ejercicio coincide con «{{query}}».",
+    "empty": "La biblioteca está vacía. Crea ejercicios en la pestaña Ejercicios.",
+    "clearSearch": "Borrar búsqueda"
   }
 }

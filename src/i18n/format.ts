@@ -11,6 +11,16 @@ export function parseIsoDate(value: IsoDate): Date {
 export const formatDate = (value: IsoDate, style: 'long' | 'medium' = 'long'): string =>
   parseIsoDate(value).toLocaleDateString(LOCALE, { dateStyle: style })
 
+const relativeDays = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' })
+
+/** How long ago a day was: "hoy", "ayer", "hace 5 días", or the date itself past a month. */
+export function formatSince(value: IsoDate, today: IsoDate): string {
+  const days = Math.round(
+    (parseIsoDate(today).getTime() - parseIsoDate(value).getTime()) / 86_400_000,
+  )
+  return days <= 30 ? relativeDays.format(-days, 'day') : formatDate(value, 'medium')
+}
+
 /** Lowercases and strips accents so "Llamada" matches "llamáda" and vice versa. */
 export const normalizeForSearch = (value: string): string =>
   value

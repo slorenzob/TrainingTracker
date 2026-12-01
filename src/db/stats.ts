@@ -76,7 +76,9 @@ export async function getPlanSummary(planId: string): Promise<PlanSummary> {
 
 export interface ExerciseHistoryPoint {
   sessionId: string
-  planId: string
+  /** Absent for a free session. */
+  planId?: string
+  /** Empty for a free session. */
   planName: string
   date: IsoDate
   stars: Stars
@@ -90,7 +92,7 @@ export async function getExerciseHistory(
 ): Promise<ExerciseHistoryPoint[]> {
   const results = await db.sessionResults.where('exerciseId').equals(exerciseId).toArray()
   const sessions = await db.sessions.bulkGet(results.map((r) => r.sessionId))
-  const planIds = [...new Set(sessions.flatMap((s) => (s ? [s.planId] : [])))]
+  const planIds = [...new Set(sessions.flatMap((s) => (s?.planId ? [s.planId] : [])))]
   const plans = new Map((await db.plans.bulkGet(planIds)).flatMap((p) => (p ? [[p.id, p]] : [])))
 
   return results
@@ -100,8 +102,8 @@ export async function getExerciseHistory(
       return [
         {
           sessionId: session.id,
-          planId: session.planId,
-          planName: plans.get(session.planId)?.name ?? '',
+          ...(session.planId ? { planId: session.planId } : {}),
+          planName: (session.planId && plans.get(session.planId)?.name) || '',
           date: session.date,
           stars: r.stars,
           ...(r.note ? { note: r.note } : {}),
@@ -109,4 +111,20 @@ export async function getExerciseHistory(
       ]
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.sessionId.localeCompare(b.sessionId))
+}
+
+/** Day each exercise was last rated for the dog, in any session (plan or free). */
+export async function getLastPracticedDates(dogId: string): Promise<Map<string, IsoDate>> {
+  const sessions = await db.sessions.where('dogId').equals(dogId).toArray()
+  const dateBySession = new Map(sessions.map((s) => [s.id, s.date]))
+  const results = await db.sessionResults
+    .where('sessionId')
+    .anyOf([...dateBySession.keys()])
+    .toArray()
+  const last = new Map<string, IsoDate>()
+  for (const r of results) {
+    const date = dateBySession.get(r.sessionId)!
+    if (date > (last.get(r.exerciseId) ?? '')) last.set(r.exerciseId, date)
+  }
+  return last
 }

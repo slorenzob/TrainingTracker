@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => ({
       includeAssets: ['favicon.svg', 'apple-touch-icon-180x180.png'],
       manifest: {
         name: 'Training Tracker',
-        short_name: 'Training',
+        short_name: 'TrainingTracker',
         description: 'Seguimiento del entrenamiento con tus perros',
         lang: 'es',
         theme_color: '#1f6f5c',
